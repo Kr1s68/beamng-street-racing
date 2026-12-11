@@ -32,6 +32,7 @@ Adds an underground street racing path to BeamNG.drive career mode. You get rand
 - For the boss races (all other races work without them):
   - The **Volkswagen Golf MK4** mod (vehicle folder `Golf4`, with the `R32` setup) for Viki Drifta.
   - The **BMW E36** mod (vehicle folder `BMW_E36`) for Sasho.
+- Download links for these and every other mod we play with are in [MODS.md](MODS.md).
 
 ## Install
 
