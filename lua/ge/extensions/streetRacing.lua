@@ -390,6 +390,10 @@ local function endRace(result)
         if entry then
           entry.configBaseValue = entry.configBaseValue or vinfo.value  -- custom configs have no dealership price
           if r.boss then entry.niceName = vinfo.name end
+          -- The game fills these in once the car's parts are loaded, which can be after we save.
+          -- Without them the insurance/value code crashes and the career never finishes loading.
+          entry.originalParts = entry.originalParts or {}
+          entry.changedSlots = entry.changedSlots or {}
         end
         r.oppId = nil  -- so cleanupRace doesn't delete it
         msg = string.format("You beat %s! The %s is yours. It's parked at the finish line.", r.opponent, vinfo.name)
@@ -1087,8 +1091,23 @@ local function resetAll()
   saveLoaded = false
 end
 
+-- Older versions of this mod could save a won car before the game had filled in its part data.
+-- Fill the missing tables so the game's value/insurance code doesn't crash on it.
+local function repairWonCars()
+  if not career_modules_inventory then return end
+  for _, entry in pairs(career_modules_inventory.getVehicles() or {}) do
+    if entry.originalParts == nil then entry.originalParts = {} end
+    if entry.changedSlots == nil then entry.changedSlots = {} end
+  end
+end
+
 local function onCareerActive(active)
-  if active then loadSaveData() else resetAll() end
+  if active then
+    repairWonCars()
+    loadSaveData()
+  else
+    resetAll()
+  end
 end
 
 local function onSaveCurrentProfile(currentSavePath)

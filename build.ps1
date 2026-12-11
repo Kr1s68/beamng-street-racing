@@ -1,10 +1,12 @@
-# Builds dist\streetRacing.zip with the mod folders at the zip root (the layout BeamNG expects).
+# Builds streetRacing.zip with the mod folders at the zip root (the layout BeamNG expects).
+# The zip goes OUTSIDE the mod folder by default: BeamNG mounts any zip it finds under mods/,
+# so a build left inside mods/unpacked/streetRacing would load as a second, stale copy of the mod.
+param([string]$OutDir = (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'streetRacing-build'))
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
-$dist = Join-Path $root 'dist'
-$zip = Join-Path $dist 'streetRacing.zip'
+$zip = Join-Path $OutDir 'streetRacing.zip'
 
-New-Item -ItemType Directory -Force $dist | Out-Null
+New-Item -ItemType Directory -Force $OutDir | Out-Null
 if (Test-Path $zip) { Remove-Item $zip }
 
 Add-Type -AssemblyName System.IO.Compression

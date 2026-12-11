@@ -24,6 +24,7 @@ Adds an underground street racing path to BeamNG.drive career mode. You get rand
 - **Race meets on the map.** Red light beams mark places where races start. Drive into one to open the race board. You can also open the board from any garage computer.
 - **Only your own car can race.** Loaner and rental cars can't.
 - **Opponents match your car.** AI opponents use the game's racing AI, and their cars are picked to be in the same class as yours.
+- **mobile.bg car marketplace.** An online seller in the game's own car shop on the computer. It lists only modded German cars, and only two kinds: cheap old cars with 280,000 to 480,000 km, or brand new luxury cars. Cars you buy are delivered to your garage.
 
 ## Requirements
 
@@ -54,11 +55,22 @@ Press `~` to open the console, then type:
 .\build.ps1
 ```
 
-This creates `dist\streetRacing.zip` with `lua/`, `scripts/`, `gameplay/` and `vehicles/` at the top level of the zip.
+This creates `Documents\streetRacing-build\streetRacing.zip` with `lua/`, `scripts/`, `gameplay/` and `vehicles/` at the top level of the zip. Pass `-OutDir <folder>` to build elsewhere, but never inside `mods/`: BeamNG loads every zip it finds there, so a build inside the mod folder runs as a second, stale copy of the mod.
+
+## Tests
+
+```powershell
+.\tests\run.ps1
+```
+
+Runs the mod's extensions inside a fake BeamNG career (`tests/lib/beamng_mock.lua`): board UI, every race type from start to finish, bosses, pink slips, saving and reloading, race meets and the mobile.bg shop filter. It needs `luajit` or Neovim (`nvim`, which ships LuaJIT). When BeamNG is installed, the tests use the game's own value calculator, shop filter and imgui function list; set `BEAMNG_GAME_DIR` if the game isn't in the default Steam folder. Accessing a global variable that doesn't exist, or creating a new one, fails the test.
 
 ## Files
 
 - `lua/ge/extensions/streetRacing.lua` holds all the game logic: race offers, races, bets, bosses, the race board and race meets.
+- `lua/ge/extensions/mobileBg.lua` adds the mobile.bg marketplace to the car shop.
 - `scripts/streetRacing/modScript.lua` loads the mod when the game starts.
+- `gameplay/mobileBg/preview.jpg` is the marketplace picture in the shop.
 - `gameplay/domains/streetRacing/` defines the career path and its 5 levels.
 - `vehicles/BMW_E36/sasho_boss.pc` is Sasho's car setup. It needs the E36 mod.
+- `tests/` holds the tests and the fake game they run in. They are not part of the built mod.
