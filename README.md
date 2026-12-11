@@ -24,7 +24,7 @@ Adds an underground street racing path to BeamNG.drive career mode. You get rand
 - **Race meets on the map.** Red light beams mark places where races start. Drive into one to open the race board. You can also open the board from any garage computer.
 - **Only your own car can race.** Loaner and rental cars can't.
 - **Opponents match your car.** AI opponents use the game's racing AI, and their cars are picked to be in the same class as yours.
-- **mobile.bg car marketplace.** An online seller in the game's own car shop on the computer. It lists only modded German cars, and only two kinds: cheap old cars with 280,000 to 480,000 km, or brand new luxury cars. Cars you buy are delivered to your garage.
+- **mobile.bg car marketplace.** An online seller in the game's own car shop on the computer. It lists only modded German cars, in four kinds: worn-out old cars with 280,000 to 480,000 km, well-kept old cars with 60,000 to 180,000 km (about $3,000 to $20,000), brand new luxury cars, and race-spec builds (race, rally, drift and track setups). Cars you buy are delivered to your garage.
 
 ## Requirements
 

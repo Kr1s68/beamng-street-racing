@@ -257,6 +257,12 @@ local function defaultConfigs()
   add("BMW_E36", "316i", "BMW 316i (E36)", 1800, "Germany", "Mod", {min = 1990, max = 2000})
   add("BMW_E36", "328i", "BMW 328i M-pack (E36)", 9500, "Germany", "Mod", {min = 1990, max = 2000})
   add("mate30", "stock", "BMW E30 325i", 11500, "Germany", "Mod", {min = 1982, max = 1994})
+  -- German mod: nicer old build (shitbox or mid-range)
+  add("mate30", "318i_fl", "BMW E30 318i", 22000, "Germany", "Mod", {min = 1982, max = 1994}, {Configuration = "318i (Facelift) (M)"})
+  -- German mods: race-spec builds (old and new)
+  add("BMW_E36", "race", "BMW E36", 12000, "Germany", "Mod", {min = 1990, max = 2000}, {Configuration = "1.8 Race (M)", ["Config Type"] = "Factory"})
+  add("Mersedes2016", "Race", "Mercedes C63", 103000, "Germany", "Mod", {min = 2015, max = 2022}, {Configuration = "Race V10 | c63s AMG (M)", ["Config Type"] = "Factory"})
+  add("porsche992", "gt3", "Porsche 911 (992)", 180000, "Germany", "Mod", {min = 2018, max = 2022}, {Configuration = "992 GT3 (M)"})
   -- German mod, old car with a modern restomod config: must be in NEITHER group
   add("mate30", "restomod", "BMW E30 restomod", 230000, "Germany", "Mod", {min = 2024, max = 2024})
   -- German mods: brand new luxury
