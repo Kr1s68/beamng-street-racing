@@ -1,0 +1,15 @@
+{
+  "name": "Street Racing",
+  "description": "Underground point-to-point races for money and parts. Win races to earn street rep and unlock higher stakes.",
+  "order": 6000,
+  "icon": "wheelOutline",
+  "color": "var(--bng-cool-gray-700-rgb)",
+  "accentColor": "var(--bng-add-red-550-rgb)",
+  "levels": [
+    { "requiredValue": 0,    "levelName": "Rookie" },
+    { "requiredValue": 100,  "levelName": "Regular" },
+    { "requiredValue": 300,  "levelName": "Contender" },
+    { "requiredValue": 700,  "levelName": "Pro" },
+    { "requiredValue": 1500, "levelName": "Legend" }
+  ]
+}
