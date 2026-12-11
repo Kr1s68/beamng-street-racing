@@ -369,6 +369,8 @@ function Mock.new(opts)
   game.inventory = {vehicles = {}, current = nil, invToVeh = {}, nextId = 1}
   game.parts = {list = {}, nextId = 1}
   game.pendingPartLoads = {}
+  game.invVehs = {}       -- the insurance module's registry: inventoryId -> {insuranceId}
+  game.gameModules = {}   -- the game's own career modules that listen to hooks (see installCareerModules)
   game.saveOrder = opts.saveOrder  -- nil = mods' onCareerActive before the game's own modules
 
   local G = {}
@@ -537,6 +539,7 @@ function Mock.new(opts)
         game.playerVehId = nil  -- player is now on foot
       end
       if vehId and game.objects[vehId] then game.objects[vehId]:delete() end
+      game:hook("onVehicleRemoved", i)
     end,
   })
   def("career_modules_partInventory", {
@@ -553,7 +556,18 @@ function Mock.new(opts)
         if p.location == invId and p.containingSlot == slot then return p end
       end
     end,
+    getPartPathToPartIdMap = function()
+      local map = {}
+      for id, p in pairs(game.parts.list) do
+        if p.location > 0 then
+          map[p.location] = map[p.location] or {}
+          map[p.location][p.partPath] = id
+        end
+      end
+      return map
+    end,
   })
+  def("extensions", {hook = function(name, ...) game:hook(name, ...) end})
   def("career_modules_computer", {closeMenu = function() game.computerClosed = true end, reasons = {hasBoughtStarterVehicle = {type = "text", label = "Buy a car first"}}})
   def("career_saveSystem", {
     getCurrentProfile = function() return "profile1", game.savePath end,
@@ -589,8 +603,44 @@ function Mock.new(opts)
     end}
   end)
 
+  game:installCareerModules()
+
   strictGlobals(true)
   return game
+end
+
+-- Simulated versions of the game's career modules that react to hooks, doing what the real ones do
+-- with a newly added car (inventory.lua, partInventory.lua, vehicleShopping.lua, insurance.lua).
+function Mock:installCareerModules()
+  local game = self
+  local inv = self.inventory
+  self.gameModules = {
+    { -- partInventory: the car's parts go into the part inventory, then onAddedVehiclePartsToInventory
+      name = "partInventory",
+      onVehicleRemoved = function(invId)
+        for id, p in pairs(game.parts.list) do
+          if p.location == invId then game.parts.list[id] = nil end
+        end
+      end,
+    },
+    { -- vehicleShopping: records the parts the car came with (runs for every added car)
+      name = "vehicleShopping",
+      onAddedVehiclePartsToInventory = function(invId, newParts)
+        local v = inv.vehicles[invId]
+        v.year = 1990
+        v.originalParts = {}
+        for _, p in ipairs(newParts) do v.originalParts[p.containingSlot] = {name = p.name, value = p.value} end
+        v.changedSlots = {}
+      end,
+    },
+    { -- insurance: registers a car (bought cars through the shop, others when a save loads)
+      name = "insurance",
+      onVehicleAddedToInventory = function(data)
+        _G.career_modules_valueCalculator.getInventoryVehicleValue(data.inventoryId)  -- what the real one does first
+        game.invVehs[data.inventoryId] = {insuranceId = data.purchaseData and data.purchaseData.insuranceId or -1}
+      end,
+    },
+  }
 end
 
 -- Load one of the game's own Lua modules if the game is installed, otherwise a stand-in.
@@ -615,7 +665,9 @@ function Mock:spawnObject(model, pos, config)
   local game = self
   local id = self.nextObjId
   self.nextObjId = id + 1
-  local obj = {id = id, model = model, config = config, pos = vec3(pos or vec3(0, 0, 0)), commands = {}}
+  local obj = {id = id, model = model, config = config, pos = vec3(pos or vec3(0, 0, 0)), commands = {}, damaged = {},
+               partPaths = {"/body/body", "/body/hood/hood", "/body/door_FL/door_FL", "/body/fender_L/fender_L",
+                            "/body/engine/engine", "/body/engine/intake/turbo"}}
   function obj:getID() return self.id end
   function obj:getPosition() return vec3(self.pos) end
   function obj:getJBeamFilename() return self.model end
@@ -647,17 +699,66 @@ function Mock:playerObject() return self.playerVehId and self.objects[self.playe
 function Mock:moveTo(obj, pos) obj.pos = vec3(pos) end
 function Mock:exitVehicle() self.playerVehId = nil self.inventory.current = nil end
 
--- the game's part loader finishing: fills the data the shop's onAddedVehiclePartsToInventory sets
+-- Race damage: marks parts of a car as broken (integrity 0), the way the game records bent beams.
+function Mock:damage(obj, paths)
+  for _, p in ipairs(paths or obj.partPaths) do obj.damaged[p] = true end
+end
+
+-- The game finishing what it starts when a car is added to the inventory, a few frames later
+-- (inventory.lua -> partInventory.lua -> vehicleShopping.lua): read the car's part conditions from
+-- the live car, hook onVehicleAdded, put its parts in the part inventory, hook onAddedVehiclePartsToInventory.
 function Mock:finishPartLoading()
-  for _, id in ipairs(self.pendingPartLoads) do
+  local pending = self.pendingPartLoads
+  self.pendingPartLoads = {}
+  for _, id in ipairs(pending) do
     local v = self.inventory.vehicles[id]
-    if v then
-      v.originalParts = {}
-      v.changedSlots = {}
-      v.year = v.year or 1990
+    local obj = v and self.objects[self.inventory.invToVeh[id]]
+    if obj then
+      v.partConditions = {}
+      for _, path in ipairs(obj.partPaths) do
+        v.partConditions[path] = {integrityValue = obj.damaged[path] and 0 or 1, visualValue = 1, odometer = 0}
+      end
+      self:hook("onVehicleAdded", id)
+      local newParts = {}
+      for _, path in ipairs(obj.partPaths) do
+        local slot, name = path:match("^(.*/)([^/]+)$")
+        local part = {name = name, value = 100, location = id, containingSlot = slot, partPath = path, year = 2023,
+                      partCondition = v.partConditions[path], vehicleModel = obj.model, description = name}
+        _G.career_modules_partInventory.addPartToInventory(part)
+        newParts[#newParts + 1] = part
+      end
+      self:hook("onAddedVehiclePartsToInventory", id, newParts)
     end
   end
-  self.pendingPartLoads = {}
+end
+
+function Mock:needsRepair(invId)
+  local v = self.inventory.vehicles[invId]
+  local calc = _G.career_modules_valueCalculator
+  if calc.partConditionsNeedRepair then return calc.partConditionsNeedRepair(v.partConditions) end
+  local broken = 0
+  for _, c in pairs(v.partConditions or {}) do if c.integrityValue == 0 then broken = broken + 1 end end
+  return broken >= 3
+end
+
+-- A paid repair in the garage, doing what insurance.lua's startRepairInGarage / repairPartConditions
+-- do: it needs the car's insurance entry and finds every broken part in the part inventory.
+-- Errors exactly where the game crashed when the won car's parts weren't saved.
+function Mock:repair(invId)
+  local v = self.inventory.vehicles[invId]
+  local _ = self.invVehs[invId].insuranceId  -- the repair screen reads this
+  local map = _G.career_modules_partInventory.getPartPathToPartIdMap()
+  for path, c in pairs(v.partConditions) do
+    if c.integrityValue == 0 then
+      local partId = map[invId] and map[invId][path]
+      local part = self.parts.list[partId]
+      if not part then error("attempt to index a nil value (part " .. path .. " is not in the part inventory)") end
+      part.repairCount = (part.repairCount or 0) + 1
+      c.integrityValue = 1
+    end
+  end
+  local obj = self.objects[self.inventory.invToVeh[invId]]
+  if obj then obj.damaged = {} end
 end
 
 function Mock:addStoredPart(o)
@@ -690,6 +791,9 @@ function Mock:hook(fnName, ...)
   for _, name in ipairs(self.extOrder) do
     local f = self.extensions[name][fnName]
     if f then f(...) end
+  end
+  for _, m in ipairs(self.gameModules) do
+    if m[fnName] then m[fnName](...) end
   end
 end
 
@@ -747,6 +851,8 @@ function Mock:save()
   for id, v in pairs(self.inventory.vehicles) do
     self.fs[self.savePath .. "/career/vehicles/" .. id .. ".json"] = jsonRoundTrip(v)
   end
+  self.fs[self.savePath .. "/career/partInventory.json"] = jsonRoundTrip(self.parts.list)
+  self.fs[self.savePath .. "/career/insurance.json"] = jsonRoundTrip(self.invVehs)
   self.fs[self.savePath .. "/career/money.json"] = {money = self.attributes.money, streetRacing = self.attributes.streetRacing}
 end
 
@@ -772,12 +878,20 @@ function Mock:reloadCareer(extNames, order)
   end
   inv.nextId = maxId + 1
   self.playerVehId = nil
+  self.pendingPartLoads = {}
+  self.parts.list = deepcopy(fs[savePath .. "/career/partInventory.json"]) or {}
+  local maxPart = 0
+  for pid in pairs(self.parts.list) do maxPart = math.max(maxPart, pid) end
+  self.parts.nextId = maxPart + 1
+  self.invVehs = deepcopy(fs[savePath .. "/career/insurance.json"]) or {}
   self.extensions, self.extOrder = {}, {}
   for _, n in ipairs(extNames or {}) do self:loadExtension(n) end
 
+  -- insurance.lua on load: values every saved car and registers cars it has no entry for, uninsured
   local function insuranceOnCareerActive()
     for id in pairs(inv.vehicles) do
       _G.career_modules_valueCalculator.getInventoryVehicleValue(id)
+      if not self.invVehs[id] then self:hook("onVehicleAddedToInventory", {inventoryId = id}) end
     end
   end
   return pcall(function()

@@ -37,6 +37,8 @@ local PINK_UNLOCK_BOSS = "sasho"  -- normal pink slip races unlock after beating
 local PINK_CHANCE = 0.3
 local race                   -- active race table or nil
 local statusMsg
+local pendingWonCar          -- {invId, waited}: a won car whose parts the game is still adding
+local WON_CAR_TIMEOUT = 15   -- seconds to wait for the game before saving anyway
 
 ---------------------------------------------------------------- helpers
 
@@ -396,6 +398,9 @@ local function endRace(result)
           entry.changedSlots = entry.changedSlots or {}
         end
         r.oppId = nil  -- so cleanupRace doesn't delete it
+        -- Race damage carries over. The game adds the car's parts to the part inventory a few
+        -- frames later; saving before that leaves a car that can't be repaired or retrieved.
+        pendingWonCar = {invId = newInvId, waited = 0}
         msg = string.format("You beat %s! The %s is yours. It's parked at the finish line.", r.opponent, vinfo.name)
       else
         change.money = vinfo.value
@@ -446,9 +451,34 @@ local function endRace(result)
   end
   cleanupRace()
   offersStale = true  -- fresh offers next time
-  if career_saveSystem and career_saveSystem.saveCurrent and result ~= "cancel" then
-    career_saveSystem.saveCurrent()  -- lock in the result so it can't be reloaded away
+  -- lock in the result so it can't be reloaded away (a won car is saved once the game has added it)
+  if career_saveSystem and career_saveSystem.saveCurrent and result ~= "cancel" and not pendingWonCar then
+    career_saveSystem.saveCurrent()
   end
+end
+
+-- Finishes a won car like the game finishes a bought one: registers it with insurance (no policy;
+-- you can insure it once it's repaired), then saves. Runs once the game has added the car's parts.
+local function finishWonCar()
+  local p = pendingWonCar
+  pendingWonCar = nil
+  if not career_modules_inventory.getVehicles()[p.invId] then return end
+  if not p.partsAdded then
+    log("W", "streetRacing", "Won car " .. tostring(p.invId) .. ": the game didn't add its parts in time, saving anyway")
+  end
+  extensions.hook("onVehicleAddedToInventory", {inventoryId = p.invId})
+  if career_saveSystem and career_saveSystem.saveCurrent then career_saveSystem.saveCurrent() end
+end
+
+local function updatePendingWonCar(dt)
+  if not pendingWonCar then return end
+  pendingWonCar.waited = pendingWonCar.waited + dt
+  if pendingWonCar.partsAdded or pendingWonCar.waited > WON_CAR_TIMEOUT then finishWonCar() end
+end
+
+-- game hook: the car's parts are now in the part inventory
+local function onAddedVehiclePartsToInventory(invId)
+  if pendingWonCar and pendingWonCar.invId == invId then pendingWonCar.partsAdded = true end
 end
 
 local function startRace(offer, stake)
@@ -1056,6 +1086,7 @@ local function onUpdate(dtReal, dtSim, dtRaw)
   if not careerReady() then return end
   clock = clock + dtReal
   if not saveLoaded then loadSaveData() end  -- also covers a Lua reload mid-career
+  updatePendingWonCar(dtReal)
   if race then updateRace(dtSim) end
   updateSpots()
   drawBoard()
@@ -1080,6 +1111,7 @@ local function onComputerAddFunctions(menuData, computerFunctions)
 end
 
 local function resetAll()
+  pendingWonCar = nil
   if race then refundStake(race) end
   cleanupRace()
   boardOpen[0] = false
@@ -1125,6 +1157,7 @@ M.getLevel = getLevel
 M.onUpdate = onUpdate
 M.onComputerAddFunctions = onComputerAddFunctions
 M.onCareerActive = onCareerActive
+M.onAddedVehiclePartsToInventory = onAddedVehiclePartsToInventory
 M.onSaveCurrentProfile = onSaveCurrentProfile
 M.onClientEndMission = onClientEndMission
 

@@ -281,7 +281,7 @@ return function(T, Mock)
       expect.contains(game:buttonLabels(), "CHALLENGE SASHO FOR PINK SLIPS")
     end)
 
-    it("winning gives you his E36, and the save loads again (the stuck loading screen bug)", function()
+    it("winning gives you his E36", function()
       local game = newGame({rep = 300})
       openBoard(game)
       local opp = startRace(game, "CHALLENGE SASHO", "YES, BET MY")
@@ -296,11 +296,6 @@ return function(T, Mock)
       expect.eq(won.configBaseValue, 16000)
       expect.truthy(game.objects[opp.id], "his car stays in the world (it's yours now)")
       expect.contains(opp.commands, 'ai.setMode("disabled")')
-      expect.eq(game.saveCount, 1, "saved right away, before the parts finished loading")
-
-      -- load the career from that save, with the game's insurance code running before the mod
-      local ok, err = game:reloadCareer(EXT, "gameFirst")
-      expect.truthy(ok, "career loads: " .. tostring(err))
     end)
 
     it("losing takes your car", function()
@@ -338,8 +333,112 @@ return function(T, Mock)
       local won = game.inventory.vehicles[game.inventory.nextId - 1]
       expect.eq(won.model, opp.model, "their car is yours")
       expect.type(won.originalParts, "table", "has part data before the parts finish loading")
+      game:finishPartLoading()
+      game:tick()
       local ok, err = game:reloadCareer(EXT, "gameFirst")
       expect.truthy(ok, "career loads: " .. tostring(err))
+    end)
+  end)
+
+  describe("vehicle exchange (won cars)", function()
+    -- win Sasho's car; his car takes race damage on the given parts first
+    local function winSasho(damagedParts)
+      local game = newGame({rep = 300})
+      openBoard(game)
+      local opp = startRace(game, "CHALLENGE SASHO", "YES, BET MY")
+      if damagedParts then game:damage(opp, damagedParts) end
+      playerWins(game)
+      return game, game.inventory.nextId - 1, opp
+    end
+
+    local FRONT_CRASH = {"/body/body", "/body/hood/hood", "/body/fender_L/fender_L", "/body/door_FL/door_FL"}
+
+    it("waits for the game to add the car's parts before saving", function()
+      local game, invId = winSasho()
+      expect.eq(game.saveCount, 0, "not saved yet: parts still loading")
+      game:finishPartLoading()
+      game:tick()
+      expect.eq(game.saveCount, 1, "saved once the parts are in")
+      local saved = game.fs[game.savePath .. "/career/partInventory.json"]
+      local count = 0
+      for _, p in pairs(saved) do if p.location == invId then count = count + 1 end end
+      expect.eq(count, 6, "all of the won car's parts are in the saved part inventory")
+    end)
+
+    it("registers the won car with insurance like a bought car (no policy yet)", function()
+      local game, invId = winSasho()
+      game:finishPartLoading()
+      game:tick()
+      expect.truthy(game.invVehs[invId], "insurance knows the car")
+      expect.eq(game.invVehs[invId].insuranceId, -1, "uninsured until you buy a policy")
+      expect.truthy(game.fs[game.savePath .. "/career/insurance.json"][invId], "saved")
+    end)
+
+    it("race damage carries over to the car you win", function()
+      local game, invId = winSasho(FRONT_CRASH)
+      game:finishPartLoading()
+      game:tick()
+      expect.eq(game.inventory.vehicles[invId].partConditions["/body/hood/hood"].integrityValue, 0, "hood broken")
+      expect.truthy(game:needsRepair(invId), "needs repair")
+      expect.eq(game.fs[game.savePath .. "/career/vehicles/" .. invId .. ".json"].partConditions["/body/hood/hood"].integrityValue, 0, "damage saved")
+    end)
+
+    it("a damaged won car can be repaired, then no longer needs repair", function()
+      local game, invId = winSasho(FRONT_CRASH)
+      game:finishPartLoading()
+      game:tick()
+      expect.noError(function() game:repair(invId) end, "repair")
+      expect.falsy(game:needsRepair(invId), "repaired")
+    end)
+
+    it("a damaged won car can be repaired after saving and loading the career", function()
+      local game, invId = winSasho(FRONT_CRASH)
+      game:finishPartLoading()
+      game:tick()
+      local ok, err = game:reloadCareer(EXT, "gameFirst")
+      expect.truthy(ok, "career loads: " .. tostring(err))
+      expect.truthy(game:needsRepair(invId), "still damaged after loading")
+      expect.noError(function() game:repair(invId) end, "repair after loading")
+      expect.falsy(game:needsRepair(invId))
+    end)
+
+    it("the old behaviour (saving before the parts are in) is what made the car unrepairable", function()
+      local game, invId = winSasho(FRONT_CRASH)
+      game:finishPartLoading()
+      -- simulate the old save timing: a save that has the car but not its parts
+      game:save()
+      local fsParts = game.fs[game.savePath .. "/career/partInventory.json"]
+      for id, p in pairs(fsParts) do if p.location == invId then fsParts[id] = nil end end
+      expect.truthy(game:reloadCareer(EXT, "gameFirst"))
+      expect.errors(function() game:repair(invId) end, "not in the part inventory", "the in-game crash")
+    end)
+
+    it("still saves if the game never reports the parts (after 15 s)", function()
+      local game, invId = winSasho()
+      game:ticks(10, 1)
+      expect.eq(game.saveCount, 0)
+      game:ticks(6, 1)
+      expect.eq(game.saveCount, 1, "saved after the timeout")
+      expect.truthy(game.invVehs[invId], "and registered with insurance")
+    end)
+
+    it("an undamaged won car doesn't need repair", function()
+      local game, invId = winSasho()
+      game:finishPartLoading()
+      game:tick()
+      expect.falsy(game:needsRepair(invId))
+    end)
+
+    it("losing a pink slip removes your car and its parts", function()
+      local game = newGame({rep = 300})
+      local myInv = game.inventory.current
+      game.parts.list[99] = {name = "mine", location = myInv, partPath = "/body/mine", containingSlot = "/body/"}
+      openBoard(game)
+      local opp = startRace(game, "CHALLENGE SASHO", "YES, BET MY")
+      opponentWins(game, opp)
+      expect.falsy(game.inventory.vehicles[myInv], "car gone")
+      expect.falsy(game.parts.list[99], "its parts gone")
+      expect.eq(game.saveCount, 1, "saved")
     end)
   end)
 
